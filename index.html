@@ -73,7 +73,8 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 
 <div id="loadingBox" style="margin-top:20px;text-align:center"><p class="small">正在確認登入狀態，請稍候…</p></div>
 <div id="loginBox" class="hidden" style="margin-top:20px">
-<button id="login" class="primary">用 Google 帳號登入打卡</button>
+<div id="gBtn" style="display:flex;justify-content:center;align-items:center;min-height:52px"><span class="small">登入按鈕載入中…</span></div>
+<button id="login" class="primary hidden">用 Google 帳號登入打卡</button>
 <button id="copyLink" class="ghost hidden" style="width:100%;margin-top:12px">複製打卡網址</button>
 <p class="small" style="text-align:center;margin:14px 0 2px">只有公司名單內的帳號可以打卡<br>紀錄送出後不能修改或刪除，漏打卡請找主管補登</p>
 </div>
@@ -113,6 +114,7 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <button id="addCorr" class="primary" style="margin-top:16px">送出補登紀錄</button></div>
 
 </div>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script type="module">
 /* 只需要把下面換成你 Firebase 專案的設定（不是密碼；安全靠 firestore.rules）。
    還沒填之前是試用模式，資料只存在這台裝置。 */
@@ -164,15 +166,26 @@ async function init(){
       if(!s.exists()||s.data().active!==true){show("這個 Google 帳號不在公司打卡名單內，請找主管確認信箱。","err");await U.signOut(auth);return;}
       profile=s.data();enter(u.email);
     }catch(e){show("讀取員工名單失敗："+e.message,"err");}});
+  const GOOGLE_CLIENT_ID="864862810762-pnk750labi0advlodeqpuumastc9ovm0.apps.googleusercontent.com";
+  async function handleCredential(resp){
+    try{const cred=U.GoogleAuthProvider.credential(resp.credential);
+      await U.signInWithCredential(auth,cred);}
+    catch(e){show("登入失敗："+e.message,"err");}}
+  function initGoogleButton(){
+    if(!window.google?.accounts?.id)return false;
+    google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:handleCredential,auto_select:false,cancel_on_tap_outside:true});
+    $("gBtn").innerHTML="";google.accounts.id.renderButton($("gBtn"),{type:"standard",theme:"filled_blue",size:"large",text:"continue_with",shape:"pill",logo_alignment:"left",locale:"zh_TW",width:320});
+    return true;}
+  if(!inApp){
+    let tries=0;const timer=setInterval(()=>{tries++;
+      if(initGoogleButton()||tries>25){clearInterval(timer);
+        if(tries>25){$("gBtn").classList.add("hidden");$("login").classList.remove("hidden");}}},100);}
   $("login").onclick=async()=>{
     if(/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent)){
       show("請不要在 LINE／Facebook／Instagram 裡面登入。請複製網址 clockin.colorboxtw.com，用手機的 Safari 或 Chrome 打開再登入。","err");return;}
     $("login").disabled=true;$("login").textContent="登入視窗開啟中…";
     try{await U.signInWithPopup(auth,new U.GoogleAuthProvider());}
-    catch(e){
-      if(e.code==="auth/popup-blocked")show("登入視窗被瀏覽器擋住了。請在瀏覽器設定允許彈出式視窗，或改用 Safari／Chrome 直接打開 clockin.colorboxtw.com 再登入。","err");
-      else if(e.code==="auth/popup-closed-by-user"||e.code==="auth/cancelled-popup-request")show("登入視窗已關閉，請再按一次登入。","warn");
-      else show("登入失敗："+e.message,"err");}
+    catch(e){show("登入失敗："+e.message,"err");}
     finally{$("login").disabled=false;$("login").textContent="用 Google 帳號登入打卡";}};
   $("logout").onclick=()=>U.signOut(auth);
 }
