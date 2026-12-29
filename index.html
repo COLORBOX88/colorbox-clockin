@@ -108,10 +108,11 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <h3>漏打卡補登（主管專用）</h3>
 <p class="small">補登不會改掉原始紀錄，會另外留一筆，寫明誰補的、為什麼補。</p>
 <label>員工（從名單選擇）</label><select id="cEmail"><option value="">載入員工名單中…</option></select>
-<label>日期</label><input id="cDate" type="date">
-<label>類型</label><select id="cType"><option value="in">上班</option><option value="out">下班</option></select>
-<label>實際時間（到分鐘）</label><input id="cTime" type="time">
-<label>原因</label><input id="cReason" maxlength="100" placeholder="例如：忘記打卡，主管在場證明">
+<label>日期（請假開始日）</label><input id="cDate" type="date">
+<label>請假結束日（請假必填，只請一天就填同一天；上下班補登不用填）</label><input id="cEndDate" type="date">
+<label>類型</label><select id="cType"><option value="in">上班補登</option><option value="out">下班補登</option><option value="特休">特休</option><option value="病假">病假</option><option value="事假">事假</option><option value="喪假">喪假</option><option value="公假">公假</option><option value="生理假">生理假</option><option value="產假">產假</option><option value="育嬰假">育嬰假</option></select>
+<label>實際時間（到分鐘，請假可不填）</label><input id="cTime" type="time">
+<label>原因／備註（請假可不填）</label><input id="cReason" maxlength="100" placeholder="例如：忘記打卡，主管在場證明">
 <div id="adminMsg" class="msg"></div>
 <button id="addCorr" class="primary" style="margin-top:16px">送出補登紀錄</button></div>
 
@@ -145,6 +146,8 @@ tick();setInterval(tick,1000);
 function show(t,k="ok"){const m=$("msg");m.textContent=t;m.className="msg "+k;m.style.display="block";}
 function showQuery(t,k="ok"){const m=$("adminQueryMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
   m.scrollIntoView({behavior:"smooth",block:"center"});}
+const LEAVE_TYPES=["特休","病假","事假","喪假","公假","生理假","產假","育嬰假"];
+function typeLabel(t){return t==="in"?"上班":t==="out"?"下班":t;}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function csv(name,rows){const s="\ufeff"+rows.map(r=>r.map(v=>`"${String(v??"").replaceAll('"','""')}"`).join(",")).join("\r\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([s],{type:"text/csv;charset=utf-8"}));a.download=name;a.click();}
@@ -199,7 +202,7 @@ async function loadEmployeeOptions(){
     const list=snap.docs.map(d=>({email:d.id,...d.data()}))
       .sort((a,b)=>String(a.employeeId||"").localeCompare(String(b.employeeId||"")));
     $("cEmail").innerHTML='<option value="">請選擇員工</option>'+list.map(e=>
-      `<option value="${esc(e.email)}">${esc(e.employeeId||"")} ${esc(e.name||"")}（${esc(e.email)}）${e.active===true?"":"（已停用）"}</option>`).join("");
+      `<option value="${esc(e.email)}">${esc(e.employeeId||"")} ${esc(e.name||"")}（${esc(e.email)}）${e.hireDate?" 到職日 "+esc(e.hireDate):""}${e.active===true?"":"（已停用）"}</option>`).join("");
   }catch(e){$("cEmail").innerHTML='<option value="">員工名單載入失敗，請重新整理</option>';}}
 async function loadToday(){const t=taipei();let rows=[],corrs=[];
   if(DEMO)rows=JSON.parse(localStorage.getItem("demoPunches")||"[]").filter(r=>r.dateKey===t.dateKey);
@@ -209,7 +212,7 @@ async function loadToday(){const t=taipei();let rows=[],corrs=[];
     try{const cq=fs.query(fs.collection(db,"corrections"),fs.where("email","==",me),fs.where("dateKey","==",t.dateKey));
       const cs=await fs.getDocs(cq);corrs=cs.docs.map(d=>d.data());}catch(e){}}
   const punchHtml=rows.length?rows.map(r=>`<p>${r.type==="in"?"🟢 上班":"🔴 下班"}　<b>${esc(r.timeText)}</b>　${esc(r.reason)} ${esc(r.note)}</p>`).join(""):"";
-  const corrHtml=corrs.length?corrs.map(c=>`<p>🟡 ${c.type==="in"?"上班":"下班"}（主管補登）　<b>${esc(c.actualTime)}</b>　${esc(c.reason)}</p>`).join(""):"";
+  const corrHtml=corrs.length?corrs.map(c=>`<p>🟡 ${esc(typeLabel(c.type))}（主管補登）${c.actualTime?"　<b>"+esc(c.actualTime)+"</b>":""}　${esc(c.reason)}</p>`).join(""):"";
   $("todayList").innerHTML=(punchHtml+corrHtml)||"今天還沒有打卡紀錄。";
   return rows;}
 async function currentIP(){
@@ -256,7 +259,7 @@ async function loadMonth(){const start=$("startDate").value,end=$("endDate").val
     monthRows.map(r=>`<tr><td>${esc(r.dateKey)}</td><td>${esc(r.name||r.email)}</td><td>${r.type==="in"?"上班":"下班"}</td><td>${esc(r.timeText)}</td><td>${esc(r.reason)} ${esc(r.note)}</td></tr>`).join("")+"</table>"
     :"<p class='small'>這個月還沒有打卡紀錄。</p>")+
     (corrRows.length?"<h3>補登紀錄</h3><table><tr><th>日期</th><th>員工信箱</th><th>類型</th><th>實際時間</th><th>原因</th></tr>"+
-    corrRows.map(c=>`<tr><td>${esc(c.dateKey)}</td><td>${esc(c.email)}</td><td>${c.type==="in"?"上班":"下班"}（補登）</td><td>${esc(c.actualTime)}</td><td>${esc(c.reason)}</td></tr>`).join("")+"</table>"
+    corrRows.map(c=>`<tr><td>${esc(c.dateKey)}</td><td>${esc(c.email)}</td><td>${esc(typeLabel(c.type))}（補登）</td><td>${esc(c.actualTime)}</td><td>${esc(c.reason)}</td></tr>`).join("")+"</table>"
     :"<p class='small'>這個月沒有補登紀錄。</p>");
   showQuery(`${start} 到 ${end}：查到 ${monthRows.length} 筆原始紀錄、${corrRows.length} 筆補登紀錄。`);}
 $("loadMonth").onclick=()=>loadMonth().catch(e=>showQuery("查詢失敗："+e.message,"err"));
@@ -271,41 +274,52 @@ $("exportSummary").onclick=async()=>{await loadMonth();
   const g={};
   monthRows.forEach(r=>{const k=r.email+"|"+r.dateKey;(g[k]??={email:r.email,dateKey:r.dateKey,punches:[],corrs:[]}).punches.push(r);});
   corrRows.forEach(c=>{const k=c.email+"|"+c.dateKey;(g[k]??={email:c.email,dateKey:c.dateKey,punches:[],corrs:[]}).corrs.push(c);});
-  const rows=[["員工編號","姓名","Google信箱","日期","上班時間","下班時間","打卡次數","情況/備註","補登紀錄"]];
+  const rows=[["員工編號","姓名","Google信箱","日期","上班時間","下班時間","打卡次數","情況/備註","請假/休假","補登紀錄"]];
   Object.values(g).sort((a,b)=>(a.dateKey+(empMap[a.email]?.name||a.email)).localeCompare(b.dateKey+(empMap[b.email]?.name||b.email))).forEach(x=>{
     const emp=empMap[x.email]||{};
     const inTimes=[...x.punches.filter(r=>r.type==="in").map(r=>r.timeText.slice(0,5)),
       ...x.corrs.filter(c=>c.type==="in").map(c=>c.actualTime+"（補登）")].sort();
     const outTimes=[...x.punches.filter(r=>r.type==="out").map(r=>r.timeText.slice(0,5)),
       ...x.corrs.filter(c=>c.type==="out").map(c=>c.actualTime+"（補登）")].sort();
-    const corr=x.corrs.map(c=>`${c.type==="in"?"上班":"下班"} ${c.actualTime}（${c.reason}，主管補登）`).join("；");
+    const corr=x.corrs.filter(c=>c.type==="in"||c.type==="out").map(c=>`${typeLabel(c.type)} ${c.actualTime}（${c.reason}，主管補登）`).join("；");
+    const leave=x.corrs.filter(c=>LEAVE_TYPES.includes(c.type)).map(c=>c.type+(c.reason&&c.reason!==c.type?"（"+c.reason+"）":"")).join("；");
     rows.push([x.punches[0]?.employeeId||emp.employeeId||"",x.punches[0]?.name||emp.name||"",x.email,x.dateKey,
       inTimes[0]||"",outTimes.at(-1)||"",x.punches.length,
-      x.punches.map(r=>`${r.type==="in"?"上班":"下班"}:${r.reason}${r.note?" "+r.note:""}`).join("；"),corr]);});
+      x.punches.map(r=>`${r.type==="in"?"上班":"下班"}:${r.reason}${r.note?" "+r.note:""}`).join("；"),leave,corr]);});
   csv(`出勤表_${rangeLabel()}.csv`,rows);
   showQuery(`已下載出勤表（${rangeLabel().replace("_"," 到 ")}），共 ${rows.length-1} 列。例假、休息日、請假日請在封存時補列。`,"warn");};
 $("exportCorr").onclick=async()=>{await loadMonth();
   csv(`補登紀錄_${rangeLabel()}.csv`,[["日期","員工信箱","類型","實際時間","原因","補登主管","補登時間"],
-  ...corrRows.map(c=>[c.dateKey,c.email,c.type==="in"?"上班":"下班",c.actualTime,c.reason,c.createdBy,c.createdAtText||""])]);
+  ...corrRows.map(c=>[c.dateKey,c.email,typeLabel(c.type),c.actualTime,c.reason,c.createdBy,c.createdAtText||""])]);
   showQuery(`已下載補登紀錄，共 ${corrRows.length} 筆。`);};
 function showAdmin(t,k="ok"){const m=$("adminMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
   m.scrollIntoView({behavior:"smooth",block:"center"});}
 $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(),dateKey=$("cDate").value,
-  type=$("cType").value,actualTime=$("cTime").value,reason=$("cReason").value.trim();
-  if(!email||!dateKey||!actualTime||!reason)return showAdmin("補登欄位請全部填完。","err");
+  type=$("cType").value,actualTime=$("cTime").value;let reason=$("cReason").value.trim();
+  const isLeave=LEAVE_TYPES.includes(type);
+  if(!email||!dateKey)return showAdmin("請選擇員工和日期。","err");
+  if(isLeave&&!$("cEndDate").value)return showAdmin("請假必須填寫結束日，只請一天請填與開始日同一天。","err");
+  const endKey=isLeave?$("cEndDate").value:dateKey;
+  if(endKey<dateKey)return showAdmin("請假結束日不能早於開始日。","err");
+  const days=[];{let d=new Date(dateKey+"T00:00:00Z");const end=new Date(endKey+"T00:00:00Z");
+    while(d<=end){days.push(d.toISOString().slice(0,10));d.setUTCDate(d.getUTCDate()+1);}}
+  if(days.length>366)return showAdmin("一次請假不能超過 366 天，請分段補登。","err");
+  if(!isLeave&&(!actualTime||!reason))return showAdmin("上下班補登請填實際時間和原因。","err");
+  if(isLeave&&!reason)reason=type;
   if(DEMO)return showAdmin("試用模式不能正式補登。","warn");
   const btn=$("addCorr");btn.disabled=true;btn.textContent="確認員工中…";
   try{const empSnap=await fs.getDoc(fs.doc(db,"employees",email));
     if(!empSnap.exists()){showAdmin(`補登失敗：${email} 不在公司員工名單內，請從下拉選單選擇正確員工。`,"err");return;}
     const emp=empSnap.data();
-    if(!confirm(`確定要補登嗎？\n員工：${emp.employeeId||""} ${emp.name||""}（${email}）\n日期：${dateKey} ${type==="in"?"上班":"下班"} ${actualTime}\n原因：${reason}`)){
+    if(!confirm(`確定要補登嗎？\n員工：${emp.employeeId||""} ${emp.name||""}（${email}）\n日期：${dateKey}${endKey!==dateKey?" 到 "+endKey+"（共 "+days.length+" 天）":""} ${typeLabel(type)} ${actualTime||""}\n原因：${reason}`)){
       showAdmin("已取消補登，沒有送出。","warn");return;}
     btn.textContent="送出中…";
-    const t=taipei();await fs.addDoc(fs.collection(db,"corrections"),
-    {email,dateKey,type,actualTime,reason,createdBy:user.email.toLowerCase(),
-     createdAtText:t.dateKey+" "+t.timeText,createdAt:fs.serverTimestamp()});
-    showAdmin(`補登成功：${emp.employeeId||""} ${emp.name||""}（${email}） ${dateKey} ${type==="in"?"上班":"下班"} ${actualTime}（${reason}）。原始紀錄沒有被改動。`);
-    $("cTime").value="";$("cReason").value="";
+    const t=taipei();
+    for(const dk of days){await fs.addDoc(fs.collection(db,"corrections"),
+      {email,dateKey:dk,type,actualTime,reason,createdBy:user.email.toLowerCase(),
+       createdAtText:t.dateKey+" "+t.timeText,createdAt:fs.serverTimestamp()});}
+    showAdmin(`補登成功：${emp.employeeId||""} ${emp.name||""}（${email}） ${dateKey}${endKey!==dateKey?" 到 "+endKey+"（共 "+days.length+" 天）":""} ${typeLabel(type)} ${actualTime||""}（${reason}）。原始紀錄沒有被改動。`);
+    $("cTime").value="";$("cReason").value="";$("cEndDate").value="";
   }catch(e){showAdmin("補登失敗："+e.message,"err");}
   finally{btn.disabled=false;btn.textContent="送出補登紀錄";}};
 init().catch(e=>{$("loadingBox").classList.add("hidden");$("loginBox").classList.remove("hidden");show("系統載入失敗："+e.message,"err");});
