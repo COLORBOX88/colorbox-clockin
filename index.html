@@ -108,7 +108,7 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <div id="adminQueryMsg" class="msg"></div>
 <p class="small">出勤表把每人每天第一筆上班、最後一筆下班整理成一列。下載後用 Excel 開啟，再另存 PDF 封存；例假、休息日、請假日請在封存時補列。</p>
 <div id="monthList" style="overflow-x:auto"></div>
-<h3 class="sec sec-balance">員工假別餘額（主管專用）<small>看每位員工特休、事假、病假還剩多少</small></h3><p class="small">依到職日年資與今年已請紀錄估算，一天以 8 小時計，中午12:00-13:00休息不計入請假時數，每日請假上限8小時，特休為目前年資級距天數。事假14天、病假30天為完整年度額度，不依到職月份比例縮減；病假一年未超過10天受考績保障。</p><button id="loadBalance" class="ghost">查詢假別餘額</button><div id="balanceList" style="overflow-x:auto;margin-top:12px"></div>
+<h3 class="sec sec-balance">員工假別餘額（主管專用）<small>看每位員工特休、事假、病假還剩多少</small></h3><p class="small">依到職日年資與今年已請紀錄估算，一天以 8 小時計，中午12:00-13:00休息不計入請假時數，每日請假上限8小時，特休為目前年資級距天數。事假14天、病假30天為完整年度額度，不依到職月份比例縮減；病假一年未超過10天受考績保障。生理假每月1天，全年前3天不併入病假，第4天起併入普通病假，半薪；病假與生理假合計33天請滿後，後續生理假雇主得不給薪。</p><button id="loadBalance" class="ghost">查詢假別餘額</button><div id="balanceList" style="overflow-x:auto;margin-top:12px"></div>
 <h3 class="sec sec-correct">紀錄補登（主管專用）<small>漏打卡補登、請假登記都在這裡</small></h3>
 <p class="small">補登不會改掉原始紀錄，會另外留一筆，寫明誰補的、為什麼補。</p>
 <label>員工（從名單選擇）</label><select id="cEmail"><option value="">載入員工名單中…</option></select>
@@ -329,9 +329,12 @@ $("loadBalance").onclick=async()=>{try{
   const rows=empSnap.docs.map(d=>({email:d.id,...d.data()})).filter(e=>e.active===true)
     .sort((a,b)=>String(a.employeeId||"").localeCompare(String(b.employeeId||""))).map(e=>{
       const u=used[e.email]||{},ent=annualLeaveDays(e.hireDate);
+      const menExcess=Math.max(0,(u["生理假"]||0)-24),sickUsed=(u["病假"]||0)+menExcess;
+      const fmtSick=()=>{const left=240-sickUsed;
+        return left<0?`<span style="color:#c0392b;font-weight:bold">${left/8}天（${left}小時）已超過</span>`:`${left/8}天（${left}小時）`;};
       const fmt=(cap,type)=>{if(cap===null)return "到職日格式錯誤";const left=cap*8-(u[type]||0);
         return left<0?`<span style="color:#c0392b;font-weight:bold">${left/8}天（${left}小時）已超過</span>`:`${left/8}天（${left}小時）`;};
-      return `<tr><td>${esc(e.employeeId||"")} ${esc(e.name||"")}</td><td>${esc(hireDateText(e.hireDate))}</td><td>${ent===null?"到職日格式錯誤":ent+"天（"+(ent*8)+"小時）"}</td><td>${fmt(ent,"特休")}</td><td>${fmt(14,"事假")}</td><td>${fmt(30,"病假")}<br><small>${(u["病假"]||0)<=80?"病假已用 "+((u["病假"]||0)/8)+"天，10天內考績保障":"病假已用 "+((u["病假"]||0)/8)+"天，已超過10天"}</small></td><td>${((u["生理假"]||0)/8)}天</td></tr>`;}).join("");
+      return `<tr><td>${esc(e.employeeId||"")} ${esc(e.name||"")}</td><td>${esc(hireDateText(e.hireDate))}</td><td>${ent===null?"到職日格式錯誤":ent+"天（"+(ent*8)+"小時）"}</td><td>${fmt(ent,"特休")}</td><td>${fmt(14,"事假")}</td><td>${fmtSick()}<br><small>${sickUsed<=80?"病假已用 "+(sickUsed/8)+"天，10天內考績保障":"病假已用 "+(sickUsed/8)+"天，已超過10天"}</small></td><td>${(u["生理假"]||0)/8}天（前3天不併病假${menExcess>0?"，超過 "+(menExcess/8)+"天已併入病假":""}）</td></tr>`;}).join("");
   $("balanceList").innerHTML="<table><tr><th>員工</th><th>到職日</th><th>特休應有</th><th>特休剩餘</th><th>事假剩餘</th><th>病假剩餘</th><th>生理假已用</th></tr>"+rows+"</table>";
  }catch(e){showQuery("假別餘額查詢失敗："+e.message,"err");}};
 function showAdmin(t,k="ok"){const m=$("adminMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
@@ -371,6 +374,17 @@ $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(
   try{const empSnap=await fs.getDoc(fs.doc(db,"employees",email));
     if(!empSnap.exists()){showAdmin(`補登失敗：${email} 不在公司員工名單內，請從下拉選單選擇正確員工。`,"err");return;}
     const emp=empSnap.data();
+    if(isLeave&&type==="生理假"){
+      const yr=dateKey.slice(0,4),mon=dateKey.slice(0,7);
+      const snap=await fs.getDocs(fs.query(fs.collection(db,"corrections"),
+        fs.where("dateKey",">=",yr+"-01-01"),fs.where("dateKey","<=",yr+"-12-31")));
+      let yearUsed=0,monUsed=0;snap.forEach(d=>{const c=d.data();
+        if(c.email===email&&c.type==="生理假"){yearUsed+=leaveHours(c);
+          if(c.dateKey.slice(0,7)===mon)monUsed+=leaveHours(c);}});
+      const adding=hoursPerDay*days.length;
+      if(monUsed+adding>8&&!confirm(`警告：生理假每月只能請1天，${emp.name} ${mon} 已請 ${monUsed/8} 天，本次再請 ${adding/8} 天將超過每月上限。確定仍要送出嗎？`)){
+        showAdmin("已取消送出，生理假每月上限1天。","warn");return;}
+      if(yearUsed+adding>24)alert(`提醒：${emp.name} 今年生理假已用 ${yearUsed/8} 天，本次請完共 ${(yearUsed+adding)/8} 天，超過前3天的部分將併入病假額度計算。`);}
     if(isLeave&&["特休","事假","病假"].includes(type)){
       const cap=type==="特休"?annualLeaveDays(emp.hireDate):type==="事假"?14:30;
       if(cap!==null){const yr=dateKey.slice(0,4);
