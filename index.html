@@ -107,7 +107,7 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <div id="monthList" style="overflow-x:auto"></div>
 <h3>漏打卡補登（主管專用）</h3>
 <p class="small">補登不會改掉原始紀錄，會另外留一筆，寫明誰補的、為什麼補。</p>
-<label>員工 Google 信箱</label><input id="cEmail" placeholder="employee@gmail.com">
+<label>員工（從名單選擇）</label><select id="cEmail"><option value="">載入員工名單中…</option></select>
 <label>日期</label><input id="cDate" type="date">
 <label>類型</label><select id="cType"><option value="in">上班</option><option value="out">下班</option></select>
 <label>實際時間（到分鐘）</label><input id="cTime" type="time">
@@ -192,8 +192,15 @@ function enter(email){$("loadingBox").classList.add("hidden");$("loginBox").clas
   if(!window.matchMedia("(display-mode: standalone)").matches&&!navigator.standalone)$("homeHint").classList.remove("hidden");$("appBox").classList.remove("hidden");$("logout").classList.remove("hidden");
   $("who").textContent=profile?.name?`${profile.name}（${email}）`:email;
   $("roleTag").textContent=profile?.role==="admin"?"　主管帳號":"";
-  if(profile?.role==="admin"){$("adminBox").classList.remove("hidden");$("month").value=taipei().dateKey.slice(0,7);}
+  if(profile?.role==="admin"){$("adminBox").classList.remove("hidden");$("month").value=taipei().dateKey.slice(0,7);loadEmployeeOptions();}
   loadToday();}
+async function loadEmployeeOptions(){
+  try{const snap=await fs.getDocs(fs.collection(db,"employees"));
+    const list=snap.docs.map(d=>({email:d.id,...d.data()}))
+      .sort((a,b)=>String(a.employeeId||"").localeCompare(String(b.employeeId||"")));
+    $("cEmail").innerHTML='<option value="">請選擇員工</option>'+list.map(e=>
+      `<option value="${esc(e.email)}">${esc(e.employeeId||"")} ${esc(e.name||"")}（${esc(e.email)}）${e.active===true?"":"（已停用）"}</option>`).join("");
+  }catch(e){$("cEmail").innerHTML='<option value="">員工名單載入失敗，請重新整理</option>';}}
 async function loadToday(){const t=taipei();let rows=[];
   if(DEMO)rows=JSON.parse(localStorage.getItem("demoPunches")||"[]").filter(r=>r.dateKey===t.dateKey);
   else{const q=fs.query(fs.collection(db,"punches"),fs.where("email","==",user.email.toLowerCase()),fs.where("dateKey","==",t.dateKey));
@@ -237,16 +244,20 @@ async function loadMonth(){const m=$("month").value;if(!m)return showQuery("請�
     const c=await fs.getDocs(fs.query(fs.collection(db,"corrections"),fs.where("dateKey",">=",start),fs.where("dateKey","<=",end)));
     corrRows=c.docs.map(d=>d.data());}
   monthRows.sort((a,b)=>(a.dateKey+a.timeText).localeCompare(b.dateKey+b.timeText));
-  $("monthList").innerHTML=monthRows.length?"<table><tr><th>日期</th><th>姓名</th><th>類型</th><th>時間</th><th>情況/備註</th></tr>"+
+  corrRows.sort((a,b)=>(a.dateKey+a.actualTime).localeCompare(b.dateKey+b.actualTime));
+  $("monthList").innerHTML=(monthRows.length?"<table><tr><th>日期</th><th>姓名</th><th>類型</th><th>時間</th><th>情況/備註</th></tr>"+
     monthRows.map(r=>`<tr><td>${esc(r.dateKey)}</td><td>${esc(r.name||r.email)}</td><td>${r.type==="in"?"上班":"下班"}</td><td>${esc(r.timeText)}</td><td>${esc(r.reason)} ${esc(r.note)}</td></tr>`).join("")+"</table>"
-    :"<p class='small'>這個月還沒有紀錄。</p>";
+    :"<p class='small'>這個月還沒有打卡紀錄。</p>")+
+    (corrRows.length?"<h3>補登紀錄</h3><table><tr><th>日期</th><th>員工信箱</th><th>類型</th><th>實際時間</th><th>原因</th></tr>"+
+    corrRows.map(c=>`<tr><td>${esc(c.dateKey)}</td><td>${esc(c.email)}</td><td>${c.type==="in"?"上班":"下班"}（補登）</td><td>${esc(c.actualTime)}</td><td>${esc(c.reason)}</td></tr>`).join("")+"</table>"
+    :"<p class='small'>這個月沒有補登紀錄。</p>");
   showQuery(`查到 ${monthRows.length} 筆原始紀錄、${corrRows.length} 筆補登紀錄。`);}
 $("loadMonth").onclick=()=>loadMonth().catch(e=>showQuery("查詢失敗："+e.message,"err"));
-$("exportRaw").onclick=async()=>{if(!monthRows.length)await loadMonth();
+$("exportRaw").onclick=async()=>{await loadMonth();
   csv(`原始打卡紀錄_${$("month").value}.csv`,[["日期","員工編號","姓名","Google信箱","類型","時間","情況","備註","打卡IP"],
   ...monthRows.map(r=>[r.dateKey,r.employeeId,r.name,r.email,r.type==="in"?"上班":"下班",r.timeText,r.reason,r.note,r.ip||""])]);
   showQuery(`已下載原始打卡紀錄，共 ${monthRows.length} 筆。`);};
-$("exportSummary").onclick=async()=>{if(!monthRows.length)await loadMonth();
+$("exportSummary").onclick=async()=>{await loadMonth();
   const g={};monthRows.forEach(r=>{(g[r.email+"|"+r.dateKey]??=[]).push(r);});
   const rows=[["員工編號","姓名","Google信箱","日期","上班時間","下班時間","打卡次數","情況/備註","補登紀錄"]];
   Object.values(g).sort((a,b)=>(a[0].dateKey+a[0].name).localeCompare(b[0].dateKey+b[0].name)).forEach(x=>{
@@ -259,7 +270,7 @@ $("exportSummary").onclick=async()=>{if(!monthRows.length)await loadMonth();
       x.map(r=>`${r.type==="in"?"上班":"下班"}:${r.reason}${r.note?" "+r.note:""}`).join("；"),corr]);});
   csv(`每月出勤表_${$("month").value}.csv`,rows);
   showQuery("已下載每月出勤表。例假、休息日、請假日請在封存時補列，補登紀錄請一併核對。","warn");};
-$("exportCorr").onclick=async()=>{if(!monthRows.length)await loadMonth();
+$("exportCorr").onclick=async()=>{await loadMonth();
   csv(`補登紀錄_${$("month").value}.csv`,[["日期","員工信箱","類型","實際時間","原因","補登主管","補登時間"],
   ...corrRows.map(c=>[c.dateKey,c.email,c.type==="in"?"上班":"下班",c.actualTime,c.reason,c.createdBy,c.createdAtText||""])]);
   showQuery(`已下載補登紀錄，共 ${corrRows.length} 筆。`);};
@@ -269,11 +280,17 @@ $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(
   type=$("cType").value,actualTime=$("cTime").value,reason=$("cReason").value.trim();
   if(!email||!dateKey||!actualTime||!reason)return showAdmin("補登欄位請全部填完。","err");
   if(DEMO)return showAdmin("試用模式不能正式補登。","warn");
-  const btn=$("addCorr");btn.disabled=true;btn.textContent="送出中…";
-  try{const t=taipei();await fs.addDoc(fs.collection(db,"corrections"),
+  const btn=$("addCorr");btn.disabled=true;btn.textContent="確認員工中…";
+  try{const empSnap=await fs.getDoc(fs.doc(db,"employees",email));
+    if(!empSnap.exists()){showAdmin(`補登失敗：${email} 不在公司員工名單內，請從下拉選單選擇正確員工。`,"err");return;}
+    const emp=empSnap.data();
+    if(!confirm(`確定要補登嗎？\n員工：${emp.employeeId||""} ${emp.name||""}（${email}）\n日期：${dateKey} ${type==="in"?"上班":"下班"} ${actualTime}\n原因：${reason}`)){
+      showAdmin("已取消補登，沒有送出。","warn");return;}
+    btn.textContent="送出中…";
+    const t=taipei();await fs.addDoc(fs.collection(db,"corrections"),
     {email,dateKey,type,actualTime,reason,createdBy:user.email.toLowerCase(),
      createdAtText:t.dateKey+" "+t.timeText,createdAt:fs.serverTimestamp()});
-    showAdmin(`補登成功：${email} ${dateKey} ${type==="in"?"上班":"下班"} ${actualTime}（${reason}）。原始紀錄沒有被改動。`);
+    showAdmin(`補登成功：${emp.employeeId||""} ${emp.name||""}（${email}） ${dateKey} ${type==="in"?"上班":"下班"} ${actualTime}（${reason}）。原始紀錄沒有被改動。`);
     $("cTime").value="";$("cReason").value="";
   }catch(e){showAdmin("補登失敗："+e.message,"err");}
   finally{btn.disabled=false;btn.textContent="送出補登紀錄";}};
