@@ -201,11 +201,16 @@ async function loadEmployeeOptions(){
     $("cEmail").innerHTML='<option value="">請選擇員工</option>'+list.map(e=>
       `<option value="${esc(e.email)}">${esc(e.employeeId||"")} ${esc(e.name||"")}（${esc(e.email)}）${e.active===true?"":"（已停用）"}</option>`).join("");
   }catch(e){$("cEmail").innerHTML='<option value="">員工名單載入失敗，請重新整理</option>';}}
-async function loadToday(){const t=taipei();let rows=[];
+async function loadToday(){const t=taipei();let rows=[],corrs=[];
   if(DEMO)rows=JSON.parse(localStorage.getItem("demoPunches")||"[]").filter(r=>r.dateKey===t.dateKey);
-  else{const q=fs.query(fs.collection(db,"punches"),fs.where("email","==",user.email.toLowerCase()),fs.where("dateKey","==",t.dateKey));
-    const s=await fs.getDocs(q);rows=s.docs.map(d=>d.data());rows.sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0));}
-  $("todayList").innerHTML=rows.length?rows.map(r=>`<p>${r.type==="in"?"🟢 上班":"🔴 下班"}　<b>${esc(r.timeText)}</b>　${esc(r.reason)} ${esc(r.note)}</p>`).join(""):"今天還沒有打卡紀錄。";
+  else{const me=user.email.toLowerCase();
+    const q=fs.query(fs.collection(db,"punches"),fs.where("email","==",me),fs.where("dateKey","==",t.dateKey));
+    const s=await fs.getDocs(q);rows=s.docs.map(d=>d.data());rows.sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0));
+    try{const cq=fs.query(fs.collection(db,"corrections"),fs.where("email","==",me),fs.where("dateKey","==",t.dateKey));
+      const cs=await fs.getDocs(cq);corrs=cs.docs.map(d=>d.data());}catch(e){}}
+  const punchHtml=rows.length?rows.map(r=>`<p>${r.type==="in"?"🟢 上班":"🔴 下班"}　<b>${esc(r.timeText)}</b>　${esc(r.reason)} ${esc(r.note)}</p>`).join(""):"";
+  const corrHtml=corrs.length?corrs.map(c=>`<p>🟡 ${c.type==="in"?"上班":"下班"}（主管補登）　<b>${esc(c.actualTime)}</b>　${esc(c.reason)}</p>`).join(""):"";
+  $("todayList").innerHTML=(punchHtml+corrHtml)||"今天還沒有打卡紀錄。";
   return rows;}
 async function currentIP(){
   for(const url of ["https://api.ipify.org?format=json","https://api64.ipify.org?format=json"]){
