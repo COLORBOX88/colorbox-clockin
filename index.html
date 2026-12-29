@@ -42,6 +42,10 @@ button:active{transform:scale(.98)}
 label{display:block;font-weight:700;margin:18px 0 7px;font-size:15px}
 select,input{width:100%;padding:14px;border:1.5px solid var(--line);border-radius:14px;font-size:16px;background:#fbfcfe;font-family:inherit;color:var(--ink)}
 select:focus,input:focus{outline:none;border-color:#2663c7;background:#fff}
+input[type="month"],input[type="date"],input[type="time"]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;min-height:52px;text-align:left}
+input[type="month"]::-webkit-date-and-time-value,input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date-and-time-value{text-align:left;margin:0}
+input[type="month"]::-webkit-datetime-edit,input[type="date"]::-webkit-datetime-edit,input[type="time"]::-webkit-datetime-edit{padding:0}
+html,body{overflow-x:hidden}
 .who{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
 .who b{font-size:17px}.small{font-size:13px;color:var(--muted);line-height:1.6}
 .hidden{display:none!important}
