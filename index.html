@@ -97,13 +97,13 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 
 <div id="adminBox" class="card hidden"><h2>主管後台</h2>
 <p class="small">查詢與下載每月出勤紀錄，封存保存 5 年。</p>
-<label>要看哪一個月</label><input id="month" type="month">
-<div class="row" style="margin-top:14px"><button id="loadMonth" class="primary">查詢本月紀錄</button>
-<button id="exportSummary" class="ghost">下載每月出勤表</button></div>
+<div class="row"><div><label>開始日期</label><input id="startDate" type="date"></div><div><label>結束日期</label><input id="endDate" type="date"></div></div>
+<div class="row" style="margin-top:14px"><button id="loadMonth" class="primary">查詢區間紀錄</button>
+<button id="exportSummary" class="ghost">下載出勤表</button></div>
 <div class="row" style="margin-top:12px"><button id="exportRaw" class="ghost">下載原始紀錄</button>
 <button id="exportCorr" class="ghost">下載補登紀錄</button></div>
 <div id="adminQueryMsg" class="msg"></div>
-<p class="small">每月出勤表把每人每天第一筆上班、最後一筆下班整理成一列。下載後用 Excel 開啟，再另存 PDF 封存；例假、休息日、請假日請在封存時補列。</p>
+<p class="small">出勤表把每人每天第一筆上班、最後一筆下班整理成一列。下載後用 Excel 開啟，再另存 PDF 封存；例假、休息日、請假日請在封存時補列。</p>
 <div id="monthList" style="overflow-x:auto"></div>
 <h3>漏打卡補登（主管專用）</h3>
 <p class="small">補登不會改掉原始紀錄，會另外留一筆，寫明誰補的、為什麼補。</p>
@@ -192,7 +192,7 @@ function enter(email){$("loadingBox").classList.add("hidden");$("loginBox").clas
   if(!window.matchMedia("(display-mode: standalone)").matches&&!navigator.standalone)$("homeHint").classList.remove("hidden");$("appBox").classList.remove("hidden");$("logout").classList.remove("hidden");
   $("who").textContent=profile?.name?`${profile.name}（${email}）`:email;
   $("roleTag").textContent=profile?.role==="admin"?"　主管帳號":"";
-  if(profile?.role==="admin"){$("adminBox").classList.remove("hidden");$("month").value=taipei().dateKey.slice(0,7);loadEmployeeOptions();}
+  if(profile?.role==="admin"){$("adminBox").classList.remove("hidden");const td=taipei().dateKey;$("startDate").value=td.slice(0,8)+"01";$("endDate").value=td;loadEmployeeOptions();}
   loadToday();}
 async function loadEmployeeOptions(){
   try{const snap=await fs.getDocs(fs.collection(db,"employees"));
@@ -241,8 +241,10 @@ async function punch(type){const label=type==="in"?"上班":"下班";
   }catch(e){show("打卡失敗，請截圖給主管："+e.message,"err");}}
 $("clockIn").onclick=()=>punch("in");$("clockOut").onclick=()=>punch("out");
 
-async function loadMonth(){const m=$("month").value;if(!m)return showQuery("請先選月份。","err");
-  const start=m+"-01",end=m+"-31";
+function rangeLabel(){return `${$("startDate").value}_${$("endDate").value}`;}
+async function loadMonth(){const start=$("startDate").value,end=$("endDate").value;
+  if(!start||!end)return showQuery("請選擇開始和結束日期。","err");
+  if(start>end)return showQuery("開始日期不能晚於結束日期。","err");
   if(DEMO){monthRows=JSON.parse(localStorage.getItem("demoPunches")||"[]").filter(r=>r.dateKey>=start&&r.dateKey<=end);corrRows=[];}
   else{const s=await fs.getDocs(fs.query(fs.collection(db,"punches"),fs.where("dateKey",">=",start),fs.where("dateKey","<=",end)));
     monthRows=s.docs.map(d=>d.data());
@@ -256,10 +258,10 @@ async function loadMonth(){const m=$("month").value;if(!m)return showQuery("請�
     (corrRows.length?"<h3>補登紀錄</h3><table><tr><th>日期</th><th>員工信箱</th><th>類型</th><th>實際時間</th><th>原因</th></tr>"+
     corrRows.map(c=>`<tr><td>${esc(c.dateKey)}</td><td>${esc(c.email)}</td><td>${c.type==="in"?"上班":"下班"}（補登）</td><td>${esc(c.actualTime)}</td><td>${esc(c.reason)}</td></tr>`).join("")+"</table>"
     :"<p class='small'>這個月沒有補登紀錄。</p>");
-  showQuery(`查到 ${monthRows.length} 筆原始紀錄、${corrRows.length} 筆補登紀錄。`);}
+  showQuery(`${start} 到 ${end}：查到 ${monthRows.length} 筆原始紀錄、${corrRows.length} 筆補登紀錄。`);}
 $("loadMonth").onclick=()=>loadMonth().catch(e=>showQuery("查詢失敗："+e.message,"err"));
 $("exportRaw").onclick=async()=>{await loadMonth();
-  csv(`原始打卡紀錄_${$("month").value}.csv`,[["日期","員工編號","姓名","Google信箱","類型","時間","情況","備註","打卡IP"],
+  csv(`原始打卡紀錄_${rangeLabel()}.csv`,[["日期","員工編號","姓名","Google信箱","類型","時間","情況","備註","打卡IP"],
   ...monthRows.map(r=>[r.dateKey,r.employeeId,r.name,r.email,r.type==="in"?"上班":"下班",r.timeText,r.reason,r.note,r.ip||""])]);
   showQuery(`已下載原始打卡紀錄，共 ${monthRows.length} 筆。`);};
 $("exportSummary").onclick=async()=>{await loadMonth();
@@ -273,10 +275,10 @@ $("exportSummary").onclick=async()=>{await loadMonth();
     rows.push([x[0].employeeId,x[0].name,x[0].email,x[0].dateKey,ins[0]?.timeText.slice(0,5)||"",
       outs.at(-1)?.timeText.slice(0,5)||"",x.length,
       x.map(r=>`${r.type==="in"?"上班":"下班"}:${r.reason}${r.note?" "+r.note:""}`).join("；"),corr]);});
-  csv(`每月出勤表_${$("month").value}.csv`,rows);
-  showQuery("已下載每月出勤表。例假、休息日、請假日請在封存時補列，補登紀錄請一併核對。","warn");};
+  csv(`出勤表_${rangeLabel()}.csv`,rows);
+  showQuery("已下載出勤表。例假、休息日、請假日請在封存時補列，補登紀錄請一併核對。","warn");};
 $("exportCorr").onclick=async()=>{await loadMonth();
-  csv(`補登紀錄_${$("month").value}.csv`,[["日期","員工信箱","類型","實際時間","原因","補登主管","補登時間"],
+  csv(`補登紀錄_${rangeLabel()}.csv`,[["日期","員工信箱","類型","實際時間","原因","補登主管","補登時間"],
   ...corrRows.map(c=>[c.dateKey,c.email,c.type==="in"?"上班":"下班",c.actualTime,c.reason,c.createdBy,c.createdAtText||""])]);
   showQuery(`已下載補登紀錄，共 ${corrRows.length} 筆。`);};
 function showAdmin(t,k="ok"){const m=$("adminMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
