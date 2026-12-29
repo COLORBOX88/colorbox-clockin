@@ -156,11 +156,15 @@ function typeLabel(t){return t==="in"?"上班":t==="out"?"下班":t;}
 function leaveHours(c){const m=String(c.reason||"").match(/\|(\d+(?:\.\d+)?)小時\|/);return m?parseFloat(m[1]):8;}
 function leaveTimes(c){const m=String(c.reason||"").match(/\|(\d{2}:\d{2})-(\d{2}:\d{2})\|/);return m?[m[1],m[2]]:[c.actualTime||"",""];}
 function cleanReason(r){return String(r||"").replace(/\|[^|]*\|[^|]*\|/,"").trim();}
-function annualLeaveDays(hire){if(!hire)return null;
-  let hs=String(hire).trim().replace(/\//g,"-");
-  const m=hs.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(!m)return null;
-  const h=new Date(+m[1],+m[2]-1,+m[3]),now=new Date();
-  if(isNaN(h.getTime()))return null;
+function hireDateObj(hire){if(!hire)return null;
+  if(typeof hire==="object"){if(typeof hire.toDate==="function")return hire.toDate();
+    if(typeof hire.seconds==="number")return new Date(hire.seconds*1000);return null;}
+  const m=String(hire).trim().replace(/\//g,"-").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(!m)return null;const d=new Date(+m[1],+m[2]-1,+m[3]);return isNaN(d.getTime())?null:d;}
+function hireDateText(hire){const d=hireDateObj(hire);if(!d)return "未填";
+  const t=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
+  return t;}
+function annualLeaveDays(hire){const h=hireDateObj(hire);if(!h)return null;const now=new Date();
   let months=(now.getFullYear()-h.getFullYear())*12+(now.getMonth()-h.getMonth());if(now.getDate()<h.getDate())months--;
   const y=Math.floor(months/12);if(months<6)return 0;if(y<1)return 3;if(y<2)return 7;if(y<3)return 10;
   if(y<5)return 14;if(y<10)return 15;return Math.min(30,15+(y-9));}
@@ -218,7 +222,7 @@ async function loadEmployeeOptions(){
     const list=snap.docs.map(d=>({email:d.id,...d.data()}))
       .sort((a,b)=>String(a.employeeId||"").localeCompare(String(b.employeeId||"")));
     $("cEmail").innerHTML='<option value="">請選擇員工</option>'+list.map(e=>
-      `<option value="${esc(e.email)}">${esc(e.employeeId||"")} ${esc(e.name||"")}（${esc(e.email)}）${e.hireDate?" 到職日 "+esc(e.hireDate):""}${e.active===true?"":"（已停用）"}</option>`).join("");
+      `<option value="${esc(e.email)}">${esc(e.employeeId||"")} ${esc(e.name||"")}（${esc(e.email)}）${e.hireDate?" 到職日 "+esc(hireDateText(e.hireDate)):""}${e.active===true?"":"（已停用）"}</option>`).join("");
   }catch(e){$("cEmail").innerHTML='<option value="">員工名單載入失敗，請重新整理</option>';}}
 async function loadToday(){const t=taipei();let rows=[],corrs=[];
   if(DEMO)rows=JSON.parse(localStorage.getItem("demoPunches")||"[]").filter(r=>r.dateKey===t.dateKey);
@@ -322,7 +326,7 @@ $("loadBalance").onclick=async()=>{try{
     .sort((a,b)=>String(a.employeeId||"").localeCompare(String(b.employeeId||""))).map(e=>{
       const u=used[e.email]||{},ent=annualLeaveDays(e.hireDate);
       const fmt=(cap,type)=>cap===null?"到職日格式錯誤":`${Math.max(0,cap*8-(u[type]||0))/8}天（${Math.max(0,cap*8-(u[type]||0))}小時）`;
-      return `<tr><td>${esc(e.employeeId||"")} ${esc(e.name||"")}</td><td>${esc(e.hireDate||"未填")}</td><td>${ent===null?"到職日格式錯誤":ent+"天（"+(ent*8)+"小時）"}</td><td>${fmt(ent,"特休")}</td><td>${fmt(14,"事假")}</td><td>${fmt(30,"病假")}</td><td>${((u["生理假"]||0)/8)}天</td></tr>`;}).join("");
+      return `<tr><td>${esc(e.employeeId||"")} ${esc(e.name||"")}</td><td>${esc(hireDateText(e.hireDate))}</td><td>${ent===null?"到職日格式錯誤":ent+"天（"+(ent*8)+"小時）"}</td><td>${fmt(ent,"特休")}</td><td>${fmt(14,"事假")}</td><td>${fmt(30,"病假")}</td><td>${((u["生理假"]||0)/8)}天</td></tr>`;}).join("");
   $("balanceList").innerHTML="<table><tr><th>員工</th><th>到職日</th><th>特休應有</th><th>特休剩餘</th><th>事假剩餘</th><th>病假剩餘</th><th>生理假已用</th></tr>"+rows+"</table>";
  }catch(e){showQuery("假別餘額查詢失敗："+e.message,"err");}};
 function showAdmin(t,k="ok"){const m=$("adminMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
