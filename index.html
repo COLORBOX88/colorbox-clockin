@@ -265,18 +265,25 @@ $("exportRaw").onclick=async()=>{await loadMonth();
   ...monthRows.map(r=>[r.dateKey,r.employeeId,r.name,r.email,r.type==="in"?"上班":"下班",r.timeText,r.reason,r.note,r.ip||""])]);
   showQuery(`已下載原始打卡紀錄，共 ${monthRows.length} 筆。`);};
 $("exportSummary").onclick=async()=>{await loadMonth();
-  const g={};monthRows.forEach(r=>{(g[r.email+"|"+r.dateKey]??=[]).push(r);});
+  let empMap={};
+  try{const snap=await fs.getDocs(fs.collection(db,"employees"));
+    snap.docs.forEach(d=>{empMap[d.id]=d.data();});}catch(e){}
+  const g={};
+  monthRows.forEach(r=>{const k=r.email+"|"+r.dateKey;(g[k]??={email:r.email,dateKey:r.dateKey,punches:[],corrs:[]}).punches.push(r);});
+  corrRows.forEach(c=>{const k=c.email+"|"+c.dateKey;(g[k]??={email:c.email,dateKey:c.dateKey,punches:[],corrs:[]}).corrs.push(c);});
   const rows=[["員工編號","姓名","Google信箱","日期","上班時間","下班時間","打卡次數","情況/備註","補登紀錄"]];
-  Object.values(g).sort((a,b)=>(a[0].dateKey+a[0].name).localeCompare(b[0].dateKey+b[0].name)).forEach(x=>{
-    const ins=x.filter(r=>r.type==="in").sort((a,b)=>a.timeText.localeCompare(b.timeText));
-    const outs=x.filter(r=>r.type==="out").sort((a,b)=>a.timeText.localeCompare(b.timeText));
-    const corr=corrRows.filter(c=>c.email===x[0].email&&c.dateKey===x[0].dateKey)
-      .map(c=>`${c.type==="in"?"上班":"下班"} ${c.actualTime}（${c.reason}，主管補登）`).join("；");
-    rows.push([x[0].employeeId,x[0].name,x[0].email,x[0].dateKey,ins[0]?.timeText.slice(0,5)||"",
-      outs.at(-1)?.timeText.slice(0,5)||"",x.length,
-      x.map(r=>`${r.type==="in"?"上班":"下班"}:${r.reason}${r.note?" "+r.note:""}`).join("；"),corr]);});
+  Object.values(g).sort((a,b)=>(a.dateKey+(empMap[a.email]?.name||a.email)).localeCompare(b.dateKey+(empMap[b.email]?.name||b.email))).forEach(x=>{
+    const emp=empMap[x.email]||{};
+    const inTimes=[...x.punches.filter(r=>r.type==="in").map(r=>r.timeText.slice(0,5)),
+      ...x.corrs.filter(c=>c.type==="in").map(c=>c.actualTime+"（補登）")].sort();
+    const outTimes=[...x.punches.filter(r=>r.type==="out").map(r=>r.timeText.slice(0,5)),
+      ...x.corrs.filter(c=>c.type==="out").map(c=>c.actualTime+"（補登）")].sort();
+    const corr=x.corrs.map(c=>`${c.type==="in"?"上班":"下班"} ${c.actualTime}（${c.reason}，主管補登）`).join("；");
+    rows.push([x.punches[0]?.employeeId||emp.employeeId||"",x.punches[0]?.name||emp.name||"",x.email,x.dateKey,
+      inTimes[0]||"",outTimes.at(-1)||"",x.punches.length,
+      x.punches.map(r=>`${r.type==="in"?"上班":"下班"}:${r.reason}${r.note?" "+r.note:""}`).join("；"),corr]);});
   csv(`出勤表_${rangeLabel()}.csv`,rows);
-  showQuery("已下載出勤表。例假、休息日、請假日請在封存時補列，補登紀錄請一併核對。","warn");};
+  showQuery(`已下載出勤表（${rangeLabel().replace("_"," 到 ")}），共 ${rows.length-1} 列。例假、休息日、請假日請在封存時補列。`,"warn");};
 $("exportCorr").onclick=async()=>{await loadMonth();
   csv(`補登紀錄_${rangeLabel()}.csv`,[["日期","員工信箱","類型","實際時間","原因","補登主管","補登時間"],
   ...corrRows.map(c=>[c.dateKey,c.email,c.type==="in"?"上班":"下班",c.actualTime,c.reason,c.createdBy,c.createdAtText||""])]);
