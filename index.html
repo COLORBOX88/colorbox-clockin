@@ -111,7 +111,8 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <label>類型</label><select id="cType"><option value="in">上班</option><option value="out">下班</option></select>
 <label>實際時間（到分鐘）</label><input id="cTime" type="time">
 <label>原因</label><input id="cReason" maxlength="100" placeholder="例如：忘記打卡，主管在場證明">
-<button id="addCorr" class="primary" style="margin-top:16px">送出補登紀錄</button></div>
+<button id="addCorr" class="primary" style="margin-top:16px">送出補登紀錄</button>
+<div id="adminMsg" class="msg"></div></div>
 
 </div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -257,14 +258,19 @@ $("exportSummary").onclick=async()=>{if(!monthRows.length)await loadMonth();
 $("exportCorr").onclick=async()=>{if(!monthRows.length)await loadMonth();
   csv(`補登紀錄_${$("month").value}.csv`,[["日期","員工信箱","類型","實際時間","原因","補登主管","補登時間"],
   ...corrRows.map(c=>[c.dateKey,c.email,c.type==="in"?"上班":"下班",c.actualTime,c.reason,c.createdBy,c.createdAtText||""])]);};
+function showAdmin(t,k="ok"){const m=$("adminMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
+  m.scrollIntoView({behavior:"smooth",block:"center"});}
 $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(),dateKey=$("cDate").value,
-  actualTime=$("cTime").value,reason=$("cReason").value.trim();
-  if(!email||!dateKey||!actualTime||!reason)return show("補登欄位請全部填完。","err");
-  if(DEMO)return show("試用模式不能正式補登。","warn");
+  type=$("cType").value,actualTime=$("cTime").value,reason=$("cReason").value.trim();
+  if(!email||!dateKey||!actualTime||!reason)return showAdmin("補登欄位請全部填完。","err");
+  if(DEMO)return showAdmin("試用模式不能正式補登。","warn");
+  const btn=$("addCorr");btn.disabled=true;btn.textContent="送出中…";
   try{const t=taipei();await fs.addDoc(fs.collection(db,"corrections"),
-    {email,dateKey,type:$("cType").value,actualTime,reason,createdBy:user.email.toLowerCase(),
+    {email,dateKey,type,actualTime,reason,createdBy:user.email.toLowerCase(),
      createdAtText:t.dateKey+" "+t.timeText,createdAt:fs.serverTimestamp()});
-    show("補登紀錄已送出，原始紀錄沒有被改動。");
-  }catch(e){show("補登失敗："+e.message,"err");}};
+    showAdmin(`補登成功：${email} ${dateKey} ${type==="in"?"上班":"下班"} ${actualTime}（${reason}）。原始紀錄沒有被改動。`);
+    $("cTime").value="";$("cReason").value="";
+  }catch(e){showAdmin("補登失敗："+e.message,"err");}
+  finally{btn.disabled=false;btn.textContent="送出補登紀錄";}};
 init().catch(e=>{$("loadingBox").classList.add("hidden");$("loginBox").classList.remove("hidden");show("系統載入失敗："+e.message,"err");});
 </script></body></html>
