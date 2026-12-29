@@ -180,13 +180,8 @@ async function init(){
     let tries=0;const timer=setInterval(()=>{tries++;
       if(initGoogleButton()||tries>25){clearInterval(timer);
         if(tries>25){$("gBtn").classList.add("hidden");$("login").classList.remove("hidden");}}},100);}
-  $("login").onclick=async()=>{
-    if(/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent)){
-      show("請不要在 LINE／Facebook／Instagram 裡面登入。請複製網址 clockin.colorboxtw.com，用手機的 Safari 或 Chrome 打開再登入。","err");return;}
-    $("login").disabled=true;$("login").textContent="登入視窗開啟中…";
-    try{await U.signInWithPopup(auth,new U.GoogleAuthProvider());}
-    catch(e){show("登入失敗："+e.message,"err");}
-    finally{$("login").disabled=false;$("login").textContent="用 Google 帳號登入打卡";}};
+  $("login").textContent="重新載入登入按鈕";
+  $("login").onclick=()=>location.reload();
   $("logout").onclick=()=>U.signOut(auth);
 }
 function enter(email){$("loadingBox").classList.add("hidden");$("loginBox").classList.add("hidden");
