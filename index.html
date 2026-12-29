@@ -113,8 +113,8 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <p class="small">補登不會改掉原始紀錄，會另外留一筆，寫明誰補的、為什麼補。</p>
 <label>員工（從名單選擇）</label><select id="cEmail"><option value="">載入員工名單中…</option></select>
 <label>類型</label><select id="cType"><option value="in">上班補登</option><option value="out">下班補登</option><option value="特休">特休</option><option value="病假">病假</option><option value="事假">事假</option><option value="喪假">喪假</option><option value="公假">公假</option><option value="生理假">生理假</option><option value="產假">產假</option><option value="育嬰假">育嬰假</option></select>
-<label>補登日期時間／請假開始日期時間</label><input id="cStart" type="datetime-local">
-<label>請假結束日期時間（請假必填，上下班補登不用填）</label><input id="cEnd" type="datetime-local">
+<label>補登日期時間／請假開始日期時間</label><div style="display:flex;gap:8px"><input id="cStartDate" type="date" style="flex:2"><select id="cStartHour" style="flex:1"><option value="">時</option><option value="00">00時</option><option value="01">01時</option><option value="02">02時</option><option value="03">03時</option><option value="04">04時</option><option value="05">05時</option><option value="06">06時</option><option value="07">07時</option><option value="08">08時</option><option value="09">09時</option><option value="10">10時</option><option value="11">11時</option><option value="12">12時</option><option value="13">13時</option><option value="14">14時</option><option value="15">15時</option><option value="16">16時</option><option value="17">17時</option><option value="18">18時</option><option value="19">19時</option><option value="20">20時</option><option value="21">21時</option><option value="22">22時</option><option value="23">23時</option></select><select id="cStartMin" style="flex:1"><option value="">分</option><option value="00">00分</option><option value="30">30分</option></select></div>
+<label>請假結束日期時間（請假必填，上下班補登不用填；分鐘以30分鐘為單位）</label><div style="display:flex;gap:8px"><input id="cEndDate" type="date" style="flex:2"><select id="cEndHour" style="flex:1"><option value="">時</option><option value="00">00時</option><option value="01">01時</option><option value="02">02時</option><option value="03">03時</option><option value="04">04時</option><option value="05">05時</option><option value="06">06時</option><option value="07">07時</option><option value="08">08時</option><option value="09">09時</option><option value="10">10時</option><option value="11">11時</option><option value="12">12時</option><option value="13">13時</option><option value="14">14時</option><option value="15">15時</option><option value="16">16時</option><option value="17">17時</option><option value="18">18時</option><option value="19">19時</option><option value="20">20時</option><option value="21">21時</option><option value="22">22時</option><option value="23">23時</option></select><select id="cEndMin" style="flex:1"><option value="">分</option><option value="00">00分</option><option value="30">30分</option></select></div>
 <label>原因／備註</label><input id="cReason" maxlength="100" placeholder="例如：忘記打卡，主管在場證明">
 <div id="adminMsg" class="msg"></div>
 <button id="addCorr" class="primary" style="margin-top:16px">送出補登紀錄</button></div>
@@ -330,11 +330,13 @@ $("loadBalance").onclick=async()=>{try{
 function showAdmin(t,k="ok"){const m=$("adminMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
   m.scrollIntoView({behavior:"smooth",block:"center"});}
 function syncEndDate(){const isLeave=LEAVE_TYPES.includes($("cType").value);
-  $("cEnd").disabled=!isLeave;if(!isLeave)$("cEnd").value="";
-  $("cEnd").style.opacity=isLeave?"1":"0.45";}
+  for(const id of ["cEndDate","cEndHour","cEndMin"]){$(id).disabled=!isLeave;
+    if(!isLeave)$(id).value="";$(id).style.opacity=isLeave?"1":"0.45";}}
+function dtVal(prefix){const d=$(prefix+"Date").value,h=$(prefix+"Hour").value,m=$(prefix+"Min").value;
+  return d&&h!==""&&m!==""?d+"T"+h+":"+m:"";}
 $("cType").onchange=syncEndDate;syncEndDate();
 $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(),
-  type=$("cType").value,startVal=$("cStart").value,endVal=$("cEnd").value;
+  type=$("cType").value,startVal=dtVal("cStart"),endVal=dtVal("cEnd");
   const dateKey=startVal.slice(0,10),actualTime=startVal.slice(11,16);
   let reason=$("cReason").value.trim();
   const isLeave=LEAVE_TYPES.includes(type);
@@ -370,7 +372,7 @@ $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(
       {email,dateKey:dk,type,actualTime,reason,createdBy:user.email.toLowerCase(),
        createdAtText:t.dateKey+" "+t.timeText,createdAt:fs.serverTimestamp()});}
     showAdmin(`補登成功：${emp.employeeId||""} ${emp.name||""}（${email}） ${dateKey}${endKey!==dateKey?" 到 "+endKey+"（共 "+days.length+" 天）":""} ${typeLabel(type)} ${actualTime||""}（${reason}）。原始紀錄沒有被改動。`);
-    $("cReason").value="";$("cEnd").value="";
+    $("cReason").value="";for(const id of ["cEndDate","cEndHour","cEndMin"])$(id).value="";
   }catch(e){showAdmin("補登失敗："+e.message,"err");}
   finally{btn.disabled=false;btn.textContent="送出補登紀錄";}};
 init().catch(e=>{$("loadingBox").classList.add("hidden");$("loginBox").classList.remove("hidden");show("系統載入失敗："+e.message,"err");});
