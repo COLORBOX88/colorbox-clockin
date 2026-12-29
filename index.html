@@ -263,7 +263,7 @@ async function punch(type){const label=type==="in"?"上班":"下班";
 $("clockIn").onclick=()=>punch("in");$("clockOut").onclick=()=>punch("out");
 
 function rangeLabel(){return `${$("startDate").value}_${$("endDate").value}`;}
-async function loadMonth(){const start=$("startDate").value,end=$("endDate").value;
+async function loadMonth(render=true){const start=$("startDate").value,end=$("endDate").value;
   if(!start||!end)return showQuery("請選擇開始和結束日期。","err");
   if(start>end)return showQuery("開始日期不能晚於結束日期。","err");
   if(DEMO){monthRows=JSON.parse(localStorage.getItem("demoPunches")||"[]").filter(r=>r.dateKey>=start&&r.dateKey<=end);corrRows=[];}
@@ -273,19 +273,25 @@ async function loadMonth(){const start=$("startDate").value,end=$("endDate").val
     corrRows=c.docs.map(d=>d.data());}
   monthRows.sort((a,b)=>(a.dateKey+a.timeText).localeCompare(b.dateKey+b.timeText));
   corrRows.sort((a,b)=>(a.dateKey+a.actualTime).localeCompare(b.dateKey+b.actualTime));
-  $("monthList").innerHTML=(monthRows.length?"<table><tr><th>日期</th><th>姓名</th><th>類型</th><th>時間</th><th>情況/備註</th></tr>"+
-    monthRows.map(r=>`<tr><td>${esc(r.dateKey)}</td><td>${esc(r.name||r.email)}</td><td>${r.type==="in"?"上班":"下班"}</td><td>${esc(r.timeText)}</td><td>${esc(r.reason)} ${esc(r.note)}</td></tr>`).join("")+"</table>"
+  if(!render)return;
+  const cut=new Date(end+"T00:00:00Z");cut.setUTCDate(cut.getUTCDate()-6);
+  const cutKey=cut.toISOString().slice(0,10);
+  const dispRows=monthRows.filter(r=>r.dateKey>=cutKey),dispCorr=corrRows.filter(c=>c.dateKey>=cutKey);
+  const hidden=(monthRows.length-dispRows.length)+(corrRows.length-dispCorr.length);
+  if(hidden>0)alert(`查詢區間超過7天，網頁列表只顯示最近7天（${cutKey} 到 ${end}），另有 ${hidden} 筆較早的紀錄沒有列出。\n要看完整紀錄，請用「下載出勤表」「下載原始紀錄」或「下載補登紀錄」查詢。`);
+  $("monthList").innerHTML=(dispRows.length?"<table><tr><th>日期</th><th>姓名</th><th>類型</th><th>時間</th><th>情況/備註</th></tr>"+
+    dispRows.map(r=>`<tr><td>${esc(r.dateKey)}</td><td>${esc(r.name||r.email)}</td><td>${r.type==="in"?"上班":"下班"}</td><td>${esc(r.timeText)}</td><td>${esc(r.reason)} ${esc(r.note)}</td></tr>`).join("")+"</table>"
     :"<p class='small'>這個月還沒有打卡紀錄。</p>")+
-    (corrRows.length?"<h3>補登紀錄</h3><table><tr><th>日期</th><th>員工信箱</th><th>類型</th><th>實際時間</th><th>原因</th></tr>"+
-    corrRows.map(c=>`<tr><td>${esc(c.dateKey)}</td><td>${esc(c.email)}</td><td>${esc(typeLabel(c.type))}（補登）</td><td>${esc(c.actualTime)}</td><td>${esc(c.reason)}</td></tr>`).join("")+"</table>"
+    (dispCorr.length?"<h3>補登紀錄</h3><table><tr><th>日期</th><th>員工信箱</th><th>類型</th><th>實際時間</th><th>原因</th></tr>"+
+    dispCorr.map(c=>`<tr><td>${esc(c.dateKey)}</td><td>${esc(c.email)}</td><td>${esc(typeLabel(c.type))}（補登）</td><td>${esc(c.actualTime)}</td><td>${esc(c.reason)}</td></tr>`).join("")+"</table>"
     :"<p class='small'>這個月沒有補登紀錄。</p>");
-  showQuery(`${start} 到 ${end}：查到 ${monthRows.length} 筆原始紀錄、${corrRows.length} 筆補登紀錄。`);}
+  showQuery(`${start} 到 ${end}：查到 ${monthRows.length} 筆原始紀錄、${corrRows.length} 筆補登紀錄，列表顯示最近7天。`);}
 $("loadMonth").onclick=()=>loadMonth().catch(e=>showQuery("查詢失敗："+e.message,"err"));
-$("exportRaw").onclick=async()=>{await loadMonth();
+$("exportRaw").onclick=async()=>{await loadMonth(false);
   csv(`原始打卡紀錄_${rangeLabel()}.csv`,[["日期","員工編號","姓名","Google信箱","類型","時間","情況","備註","打卡IP"],
   ...monthRows.map(r=>[r.dateKey,r.employeeId,r.name,r.email,r.type==="in"?"上班":"下班",r.timeText,r.reason,r.note,r.ip||""])]);
   showQuery(`已下載原始打卡紀錄，共 ${monthRows.length} 筆。`);};
-$("exportSummary").onclick=async()=>{await loadMonth();
+$("exportSummary").onclick=async()=>{await loadMonth(false);
   let empMap={};
   try{const snap=await fs.getDocs(fs.collection(db,"employees"));
     snap.docs.forEach(d=>{empMap[d.id]=d.data();});}catch(e){}
@@ -310,7 +316,7 @@ $("exportSummary").onclick=async()=>{await loadMonth();
       x.punches.map(r=>`${r.type==="in"?"上班":"下班"}:${r.reason}${r.note?" "+r.note:""}`).join("；"),leave,leaveStart,leaveEnd,leaveHrs,corr]);});
   csv(`出勤表_${rangeLabel()}.csv`,rows);
   showQuery(`已下載出勤表（${rangeLabel().replace("_"," 到 ")}），共 ${rows.length-1} 列。例假、休息日、請假日請在封存時補列。`,"warn");};
-$("exportCorr").onclick=async()=>{await loadMonth();
+$("exportCorr").onclick=async()=>{await loadMonth(false);
   csv(`補登紀錄_${rangeLabel()}.csv`,[["日期","員工信箱","類型","開始時間","結束時間","時數","原因","補登主管","補登時間"],
   ...corrRows.map(c=>[c.dateKey,c.email,typeLabel(c.type),leaveTimes(c)[0],leaveTimes(c)[1],LEAVE_TYPES.includes(c.type)?leaveHours(c):"",cleanReason(c.reason),c.createdBy,c.createdAtText||""])]);
   showQuery(`已下載補登紀錄，共 ${corrRows.length} 筆。`);};
