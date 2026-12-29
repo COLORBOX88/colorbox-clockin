@@ -323,7 +323,8 @@ $("loadBalance").onclick=async()=>{try{
   const rows=empSnap.docs.map(d=>({email:d.id,...d.data()})).filter(e=>e.active===true)
     .sort((a,b)=>String(a.employeeId||"").localeCompare(String(b.employeeId||""))).map(e=>{
       const u=used[e.email]||{},ent=annualLeaveDays(e.hireDate);
-      const fmt=(cap,type)=>cap===null?"到職日格式錯誤":`${Math.max(0,cap*8-(u[type]||0))/8}天（${Math.max(0,cap*8-(u[type]||0))}小時）`;
+      const fmt=(cap,type)=>{if(cap===null)return "到職日格式錯誤";const left=cap*8-(u[type]||0);
+        return left<0?`<span style="color:#c0392b;font-weight:bold">${left/8}天（${left}小時）已超過</span>`:`${left/8}天（${left}小時）`;};
       return `<tr><td>${esc(e.employeeId||"")} ${esc(e.name||"")}</td><td>${esc(hireDateText(e.hireDate))}</td><td>${ent===null?"到職日格式錯誤":ent+"天（"+(ent*8)+"小時）"}</td><td>${fmt(ent,"特休")}</td><td>${fmt(14,"事假")}</td><td>${fmt(30,"病假")}<br><small>${(u["病假"]||0)<=80?"病假已用 "+((u["病假"]||0)/8)+"天，10天內考績保障":"病假已用 "+((u["病假"]||0)/8)+"天，已超過10天"}</small></td><td>${((u["生理假"]||0)/8)}天</td></tr>`;}).join("");
   $("balanceList").innerHTML="<table><tr><th>員工</th><th>到職日</th><th>特休應有</th><th>特休剩餘</th><th>事假剩餘</th><th>病假剩餘</th><th>生理假已用</th></tr>"+rows+"</table>";
  }catch(e){showQuery("假別餘額查詢失敗："+e.message,"err");}};
@@ -364,6 +365,15 @@ $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(
   try{const empSnap=await fs.getDoc(fs.doc(db,"employees",email));
     if(!empSnap.exists()){showAdmin(`補登失敗：${email} 不在公司員工名單內，請從下拉選單選擇正確員工。`,"err");return;}
     const emp=empSnap.data();
+    if(isLeave&&["特休","事假","病假"].includes(type)){
+      const cap=type==="特休"?annualLeaveDays(emp.hireDate):type==="事假"?14:30;
+      if(cap!==null){const yr=dateKey.slice(0,4);
+        const snap=await fs.getDocs(fs.query(fs.collection(db,"corrections"),
+          fs.where("email","==",email),fs.where("dateKey",">=",yr+"-01-01"),fs.where("dateKey","<=",yr+"-12-31")));
+        let used=0;snap.forEach(d=>{const c=d.data();if(c.type===type)used+=leaveHours(c);});
+        const adding=hoursPerDay*days.length,leftAfter=cap*8-used-adding;
+        if(leftAfter<0&&!confirm(`警告：${emp.name} 的${type}今年應有 ${cap} 天（${cap*8}小時），已用 ${used/8} 天，本次再請 ${adding/8} 天，將超過 ${-leftAfter/8} 天（${-leftAfter}小時），餘額會變成負數。確定仍要送出嗎？`)){
+          showAdmin("已取消送出，請確認假別或天數。","warn");return;}}}
     if(!confirm(`確定要補登嗎？\n員工：${emp.employeeId||""} ${emp.name||""}（${email}）\n日期：${dateKey}${endKey!==dateKey?" 到 "+endKey+"（共 "+days.length+" 天）":""} ${typeLabel(type)} ${actualTime||""}\n原因：${reason}`)){
       showAdmin("已取消補登，沒有送出。","warn");return;}
     btn.textContent="送出中…";
