@@ -108,7 +108,7 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <div id="adminQueryMsg" class="msg"></div>
 <p class="small">出勤表把每人每天第一筆上班、最後一筆下班整理成一列。下載後用 Excel 開啟，再另存 PDF 封存；例假、休息日、請假日請在封存時補列。</p>
 <div id="monthList" style="overflow-x:auto"></div>
-<h3 class="sec sec-balance">員工假別餘額（主管專用）<small>看每位員工特休、事假、病假還剩多少</small></h3><p class="small">依到職日年資與今年已請紀錄估算，一天以 8 小時計，中午12:00-13:00休息不計入請假時數，每日請假上限8小時，特休為目前年資級距天數。</p><button id="loadBalance" class="ghost">查詢假別餘額</button><div id="balanceList" style="overflow-x:auto;margin-top:12px"></div>
+<h3 class="sec sec-balance">員工假別餘額（主管專用）<small>看每位員工特休、事假、病假還剩多少</small></h3><p class="small">依到職日年資與今年已請紀錄估算，一天以 8 小時計，中午12:00-13:00休息不計入請假時數，每日請假上限8小時，特休為目前年資級距天數。事假14天、病假30天為完整年度額度，不依到職月份比例縮減；病假一年未超過10天受考績保障。</p><button id="loadBalance" class="ghost">查詢假別餘額</button><div id="balanceList" style="overflow-x:auto;margin-top:12px"></div>
 <h3 class="sec sec-correct">紀錄補登（主管專用）<small>漏打卡補登、請假登記都在這裡</small></h3>
 <p class="small">補登不會改掉原始紀錄，會另外留一筆，寫明誰補的、為什麼補。</p>
 <label>員工（從名單選擇）</label><select id="cEmail"><option value="">載入員工名單中…</option></select>
@@ -324,7 +324,7 @@ $("loadBalance").onclick=async()=>{try{
     .sort((a,b)=>String(a.employeeId||"").localeCompare(String(b.employeeId||""))).map(e=>{
       const u=used[e.email]||{},ent=annualLeaveDays(e.hireDate);
       const fmt=(cap,type)=>cap===null?"到職日格式錯誤":`${Math.max(0,cap*8-(u[type]||0))/8}天（${Math.max(0,cap*8-(u[type]||0))}小時）`;
-      return `<tr><td>${esc(e.employeeId||"")} ${esc(e.name||"")}</td><td>${esc(hireDateText(e.hireDate))}</td><td>${ent===null?"到職日格式錯誤":ent+"天（"+(ent*8)+"小時）"}</td><td>${fmt(ent,"特休")}</td><td>${fmt(14,"事假")}</td><td>${fmt(30,"病假")}</td><td>${((u["生理假"]||0)/8)}天</td></tr>`;}).join("");
+      return `<tr><td>${esc(e.employeeId||"")} ${esc(e.name||"")}</td><td>${esc(hireDateText(e.hireDate))}</td><td>${ent===null?"到職日格式錯誤":ent+"天（"+(ent*8)+"小時）"}</td><td>${fmt(ent,"特休")}</td><td>${fmt(14,"事假")}</td><td>${fmt(30,"病假")}<br><small>${(u["病假"]||0)<=80?"病假已用 "+((u["病假"]||0)/8)+"天，10天內考績保障":"病假已用 "+((u["病假"]||0)/8)+"天，已超過10天"}</small></td><td>${((u["生理假"]||0)/8)}天</td></tr>`;}).join("");
   $("balanceList").innerHTML="<table><tr><th>員工</th><th>到職日</th><th>特休應有</th><th>特休剩餘</th><th>事假剩餘</th><th>病假剩餘</th><th>生理假已用</th></tr>"+rows+"</table>";
  }catch(e){showQuery("假別餘額查詢失敗："+e.message,"err");}};
 function showAdmin(t,k="ok"){const m=$("adminMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
