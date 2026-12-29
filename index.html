@@ -67,8 +67,10 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 </div>
 <div id="msg" class="msg"></div>
 
-<div id="loginBox" style="margin-top:20px">
+<div id="loadingBox" style="margin-top:20px;text-align:center"><p class="small">正在確認登入狀態，請稍候…</p></div>
+<div id="loginBox" class="hidden" style="margin-top:20px">
 <button id="login" class="primary">用 Google 帳號登入打卡</button>
+<button id="copyLink" class="ghost hidden" style="width:100%;margin-top:12px">複製打卡網址</button>
 <p class="small" style="text-align:center;margin:14px 0 2px">只有公司名單內的帳號可以打卡<br>紀錄送出後不能修改或刪除，漏打卡請找主管補登</p>
 </div>
 
@@ -84,6 +86,7 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <button id="clockIn" class="punch in">上班打卡<small>開始今天的工作</small></button>
 <button id="clockOut" class="punch out">下班打卡<small>辛苦了，回家休息</small></button>
 </div>
+<p id="homeHint" class="small hidden" style="margin-top:16px;background:#fff4d6;border-radius:12px;padding:11px 14px">小提醒：把這一頁加到手機主畫面，之後點圖示就能打卡，登入狀態也比較不容易被清除。iPhone 用 Safari 按分享圖示選「加入主畫面」；Android 用 Chrome 右上角選單選「加到主畫面」。</p>
 <h3>我今天的紀錄</h3><div id="todayList" class="small">載入中…</div>
 </div></div>
 
@@ -145,17 +148,32 @@ async function init(){
   const U=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
   fs=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
   const app=A.initializeApp(firebaseConfig);auth=U.getAuth(app);db=fs.getFirestore(app);
+  try{await U.setPersistence(auth,U.browserLocalPersistence);}catch(e){}
+  const inApp=/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
+  if(inApp){show("你現在是在 LINE／Facebook／Instagram 裡面打開，Google 登入會失敗。請按下面「複製打卡網址」，貼到 Safari 或 Chrome 打開再登入。","warn");
+    $("copyLink").classList.remove("hidden");}
+  $("copyLink").onclick=async()=>{try{await navigator.clipboard.writeText("https://clockin.colorboxtw.com/");
+    show("網址已複製。請打開 Safari 或 Chrome，貼上網址後登入。");}catch(e){show("複製失敗，請手動輸入 clockin.colorboxtw.com","err");}};
   U.onAuthStateChanged(auth,async u=>{user=u;
-    if(!u){$("loginBox").classList.remove("hidden");$("appBox").classList.add("hidden");void 0;$("adminBox").classList.add("hidden");return;}
+    if(!u){$("loadingBox").classList.add("hidden");$("loginBox").classList.remove("hidden");$("appBox").classList.add("hidden");$("adminBox").classList.add("hidden");return;}
     try{const s=await fs.getDoc(fs.doc(db,"employees",u.email.toLowerCase()));
       if(!s.exists()||s.data().active!==true){show("這個 Google 帳號不在公司打卡名單內，請找主管確認信箱。","err");await U.signOut(auth);return;}
       profile=s.data();enter(u.email);
     }catch(e){show("讀取員工名單失敗："+e.message,"err");}});
-  $("login").onclick=async()=>{try{await U.signInWithPopup(auth,new U.GoogleAuthProvider());}
-    catch(e){if(e.code==="auth/popup-blocked")await U.signInWithRedirect(auth,new U.GoogleAuthProvider());else show("登入失敗："+e.message,"err");}};
+  $("login").onclick=async()=>{
+    if(/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent)){
+      show("請不要在 LINE／Facebook／Instagram 裡面登入。請複製網址 clockin.colorboxtw.com，用手機的 Safari 或 Chrome 打開再登入。","err");return;}
+    $("login").disabled=true;$("login").textContent="登入視窗開啟中…";
+    try{await U.signInWithPopup(auth,new U.GoogleAuthProvider());}
+    catch(e){
+      if(e.code==="auth/popup-blocked")show("登入視窗被瀏覽器擋住了。請在瀏覽器設定允許彈出式視窗，或改用 Safari／Chrome 直接打開 clockin.colorboxtw.com 再登入。","err");
+      else if(e.code==="auth/popup-closed-by-user"||e.code==="auth/cancelled-popup-request")show("登入視窗已關閉，請再按一次登入。","warn");
+      else show("登入失敗："+e.message,"err");}
+    finally{$("login").disabled=false;$("login").textContent="用 Google 帳號登入打卡";}};
   $("logout").onclick=()=>U.signOut(auth);
 }
-function enter(email){$("loginBox").classList.add("hidden");$("appBox").classList.remove("hidden");$("logout").classList.remove("hidden");
+function enter(email){$("loadingBox").classList.add("hidden");$("loginBox").classList.add("hidden");
+  if(!window.matchMedia("(display-mode: standalone)").matches&&!navigator.standalone)$("homeHint").classList.remove("hidden");$("appBox").classList.remove("hidden");$("logout").classList.remove("hidden");
   $("who").textContent=profile?.name?`${profile.name}（${email}）`:email;
   $("roleTag").textContent=profile?.role==="admin"?"　主管帳號":"";
   if(profile?.role==="admin"){$("adminBox").classList.remove("hidden");$("month").value=taipei().dateKey.slice(0,7);}
@@ -236,5 +254,5 @@ $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(
      createdAtText:t.dateKey+" "+t.timeText,createdAt:fs.serverTimestamp()});
     show("補登紀錄已送出，原始紀錄沒有被改動。");
   }catch(e){show("補登失敗："+e.message,"err");}};
-init().catch(e=>show("系統載入失敗："+e.message,"err"));
+init().catch(e=>{$("loadingBox").classList.add("hidden");$("loginBox").classList.remove("hidden");show("系統載入失敗："+e.message,"err");});
 </script></body></html>
