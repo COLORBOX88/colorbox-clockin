@@ -42,7 +42,7 @@ button:active{transform:scale(.98)}
 label{display:block;font-weight:700;margin:18px 0 7px;font-size:15px}
 select,input{width:100%;padding:14px;border:1.5px solid var(--line);border-radius:14px;font-size:16px;background:#fbfcfe;font-family:inherit;color:var(--ink)}
 select:focus,input:focus{outline:none;border-color:#2663c7;background:#fff}
-input[type="month"],input[type="date"],input[type="time"]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;min-height:52px;text-align:left}
+input[type="month"],input[type="date"],input[type="time"],input[type="datetime-local"]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;min-height:52px;text-align:left}
 input[type="month"]::-webkit-date-and-time-value,input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date-and-time-value{text-align:left;margin:0}
 input[type="month"]::-webkit-datetime-edit,input[type="date"]::-webkit-datetime-edit,input[type="time"]::-webkit-datetime-edit{padding:0}
 html,body{overflow-x:hidden}
@@ -112,11 +112,9 @@ th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;white-
 <h3 class="sec sec-correct">紀錄補登（主管專用）<small>漏打卡補登、請假登記都在這裡</small></h3>
 <p class="small">補登不會改掉原始紀錄，會另外留一筆，寫明誰補的、為什麼補。</p>
 <label>員工（從名單選擇）</label><select id="cEmail"><option value="">載入員工名單中…</option></select>
-<label>補登日期／請假開始日</label><input id="cDate" type="date">
-<label>請假結束日（請假必填，只請一天就填同一天；上下班補登不用填）</label><input id="cEndDate" type="date">
 <label>類型</label><select id="cType"><option value="in">上班補登</option><option value="out">下班補登</option><option value="特休">特休</option><option value="病假">病假</option><option value="事假">事假</option><option value="喪假">喪假</option><option value="公假">公假</option><option value="生理假">生理假</option><option value="產假">產假</option><option value="育嬰假">育嬰假</option></select>
-<label>補登實際時間／請假開始時間（到分鐘）</label><input id="cTime" type="time">
-<label>請假結束時間（請假必填，上下班補登不用填）</label><input id="cEndTime" type="time">
+<label>補登日期時間／請假開始日期時間</label><input id="cStart" type="datetime-local">
+<label>請假結束日期時間（請假必填，上下班補登不用填）</label><input id="cEnd" type="datetime-local">
 <label>原因／備註</label><input id="cReason" maxlength="100" placeholder="例如：忘記打卡，主管在場證明">
 <div id="adminMsg" class="msg"></div>
 <button id="addCorr" class="primary" style="margin-top:16px">送出補登紀錄</button></div>
@@ -332,24 +330,25 @@ $("loadBalance").onclick=async()=>{try{
 function showAdmin(t,k="ok"){const m=$("adminMsg");m.textContent=t;m.className="msg "+k;m.style.display="block";
   m.scrollIntoView({behavior:"smooth",block:"center"});}
 function syncEndDate(){const isLeave=LEAVE_TYPES.includes($("cType").value);
-  $("cEndDate").disabled=!isLeave;$("cEndTime").disabled=!isLeave;
-  if(!isLeave){$("cEndDate").value="";$("cEndTime").value="";}
-  $("cEndDate").style.opacity=isLeave?"1":"0.45";$("cEndTime").style.opacity=isLeave?"1":"0.45";}
+  $("cEnd").disabled=!isLeave;if(!isLeave)$("cEnd").value="";
+  $("cEnd").style.opacity=isLeave?"1":"0.45";}
 $("cType").onchange=syncEndDate;syncEndDate();
-$("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(),dateKey=$("cDate").value,
-  type=$("cType").value,actualTime=$("cTime").value;let reason=$("cReason").value.trim();
+$("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(),
+  type=$("cType").value,startVal=$("cStart").value,endVal=$("cEnd").value;
+  const dateKey=startVal.slice(0,10),actualTime=startVal.slice(11,16);
+  let reason=$("cReason").value.trim();
   const isLeave=LEAVE_TYPES.includes(type);
-  if(!email||!dateKey)return showAdmin("請選擇員工和日期。","err");
-  if(isLeave&&!$("cEndDate").value)return showAdmin("請假必須填寫結束日，只請一天請填與開始日同一天。","err");
-  const endKey=isLeave?$("cEndDate").value:dateKey;
+  if(!email||!startVal)return showAdmin("請選擇員工和補登日期時間。","err");
+  if(isLeave&&!endVal)return showAdmin("請假必須填寫結束日期時間，只請一天請填同一天的結束時間。","err");
+  const endKey=isLeave?endVal.slice(0,10):dateKey;
   if(endKey<dateKey)return showAdmin("請假結束日不能早於開始日。","err");
   const days=[];{let d=new Date(dateKey+"T00:00:00Z");const end=new Date(endKey+"T00:00:00Z");
     while(d<=end){days.push(d.toISOString().slice(0,10));d.setUTCDate(d.getUTCDate()+1);}}
   if(days.length>366)return showAdmin("一次請假不能超過 366 天，請分段補登。","err");
   if(!isLeave&&(!actualTime||!reason))return showAdmin("上下班補登請填實際時間和原因。","err");
   let hoursPerDay=0;
-  if(isLeave){const et=$("cEndTime").value;
-    if(!actualTime||!et)return showAdmin("請假必須填寫開始時間和結束時間（到分鐘）。","err");
+  if(isLeave){const et=endVal.slice(11,16);
+    if(!actualTime||!et)return showAdmin("請假必須填寫開始和結束日期時間（到分鐘）。","err");
     const [sh,sm]=actualTime.split(":").map(Number),[eh,em]=et.split(":").map(Number);
     const startMin=sh*60+sm,endMin=eh*60+em;
     if(endMin<=startMin)return showAdmin("請假結束時間必須晚於開始時間。","err");
@@ -371,7 +370,7 @@ $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(
       {email,dateKey:dk,type,actualTime,reason,createdBy:user.email.toLowerCase(),
        createdAtText:t.dateKey+" "+t.timeText,createdAt:fs.serverTimestamp()});}
     showAdmin(`補登成功：${emp.employeeId||""} ${emp.name||""}（${email}） ${dateKey}${endKey!==dateKey?" 到 "+endKey+"（共 "+days.length+" 天）":""} ${typeLabel(type)} ${actualTime||""}（${reason}）。原始紀錄沒有被改動。`);
-    $("cTime").value="";$("cReason").value="";$("cEndDate").value="";$("cEndTime").value="";
+    $("cReason").value="";$("cEnd").value="";
   }catch(e){showAdmin("補登失敗："+e.message,"err");}
   finally{btn.disabled=false;btn.textContent="送出補登紀錄";}};
 init().catch(e=>{$("loadingBox").classList.add("hidden");$("loginBox").classList.remove("hidden");show("系統載入失敗："+e.message,"err");});
