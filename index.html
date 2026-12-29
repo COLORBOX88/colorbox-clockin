@@ -369,8 +369,8 @@ $("addCorr").onclick=async()=>{const email=$("cEmail").value.trim().toLowerCase(
       const cap=type==="特休"?annualLeaveDays(emp.hireDate):type==="事假"?14:30;
       if(cap!==null){const yr=dateKey.slice(0,4);
         const snap=await fs.getDocs(fs.query(fs.collection(db,"corrections"),
-          fs.where("email","==",email),fs.where("dateKey",">=",yr+"-01-01"),fs.where("dateKey","<=",yr+"-12-31")));
-        let used=0;snap.forEach(d=>{const c=d.data();if(c.type===type)used+=leaveHours(c);});
+          fs.where("dateKey",">=",yr+"-01-01"),fs.where("dateKey","<=",yr+"-12-31")));
+        let used=0;snap.forEach(d=>{const c=d.data();if(c.email===email&&c.type===type)used+=leaveHours(c);});
         const adding=hoursPerDay*days.length,leftAfter=cap*8-used-adding;
         if(leftAfter<0&&!confirm(`警告：${emp.name} 的${type}今年應有 ${cap} 天（${cap*8}小時），已用 ${used/8} 天，本次再請 ${adding/8} 天，將超過 ${-leftAfter/8} 天（${-leftAfter}小時），餘額會變成負數。確定仍要送出嗎？`)){
           showAdmin("已取消送出，請確認假別或天數。","warn");return;}}}
